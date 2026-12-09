@@ -1,4 +1,4 @@
-﻿"""
+"""
 期刊论文引用通知自动化管理系统 - Flask Web 应用
 """
 
@@ -15,13 +15,13 @@ from flask import (
     Flask, render_template, request, redirect, url_for,
     flash, jsonify, send_from_directory, send_file, session,
 )
-from werkzeug.utils import secure_filename
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 
 from extract_references import process_input_directory, save_references_csv, split_reference_rows
 from lookup_authors import lookup_emails, save_results, merge_manual_supplement
-from send_emails import load_sent_log, prepare_email_data, render_email, repair_citing_authors_from_input, send_emails
+from send_emails import load_sent_log, prepare_email_data, render_email, render_template_example, repair_citing_authors_from_input, send_emails
+from db_lookup import scholar_catalog_summary
 
 BASE_DIR = Path(__file__).parent
 RUNTIME_DIR = Path(os.environ.get("CITATION_NOTIFIER_HOME", BASE_DIR)).expanduser()
@@ -316,8 +316,7 @@ def get_data_stats() -> dict:
 
 @app.route("/")
 def index():
-    stats = get_data_stats()
-    return render_template("index.html", stats=stats)
+    return redirect(url_for("extract_page", journal=get_active_journal_id()))
 
 
 # ---- 配置页 ----
@@ -348,7 +347,9 @@ def config_page():
         flash("配置已保存", "success")
         return redirect(url_for("config_page"))
 
-    return render_template("config_page.html", config=get_runtime_config())
+    runtime_config = get_runtime_config()
+    catalog = scholar_catalog_summary(str(runtime_path(runtime_config["paths"]["local_db_dir"])))
+    return render_template("config_page.html", config=runtime_config, scholar_catalog=catalog)
 
 
 @app.route("/config/test-smtp", methods=["POST"])
@@ -422,12 +423,11 @@ def upload_files():
     count = 0
     for f in uploaded:
         if f.filename:
-            ext = Path(f.filename).suffix.lower()
+            # 保留中文文件名，同时去掉客户端路径、控制字符和隐藏文件前缀。
+            filename = Path(f.filename.replace("\\", "/")).name
+            filename = "".join(c for c in filename if c >= " " and c != "\x7f").lstrip(". ").strip()
+            ext = Path(filename).suffix.lower()
             if ext in ALLOWED_EXTENSIONS:
-                filename = secure_filename(f.filename)
-                # 保留中文文件名
-                if not filename or filename == ext:
-                    filename = f.filename
                 f.save(str(input_dir / filename))
                 count += 1
 
@@ -522,6 +522,7 @@ def lookup_page():
         failed_data=failed_data,
         has_references=has_references,
         task_status=task_status,
+        scholar_catalog=scholar_catalog_summary(str(runtime_path(paths.get("local_db_dir", "数据")))),
     )
 
 
@@ -533,6 +534,7 @@ def run_lookup():
 
     config = get_runtime_config()
     paths = config.get("paths", {})
+    paths["local_db_dir"] = str(runtime_path(paths.get("local_db_dir", "数据")))
     split_existing_references(paths)
     ref_csv = str(runtime_path(paths.get("references_csv", "data/references.csv")))
 
@@ -617,25 +619,38 @@ def send_page():
             pass
 
     for r in recipients:
+        labels = {
+            "email": r["email"],
+            "author_name": r["author_name"],
+            "citation_count": len(r["citations"]),
+            "same_name_count": r["same_name_count"],
+            "institution": r["institution"],
+            "discipline_verdict": r["discipline_verdict"],
+            "positions": "、".join(dict.fromkeys(c["author_position"] for c in r["citations"] if c["author_position"])),
+        }
         try:
-            subject, html_body = render_email(r, template_file, journal_config)
-            if r["email"] in html_overrides:
-                html_body = html_overrides[r["email"]]
+            subject, html_body = render_email(
+                r, template_file, journal_config,
+                html_override=html_overrides.get(r["email"]),
+            )
             previews.append({
-                "email": r["email"],
-                "author_name": r["author_name"],
-                "citation_count": len(r["citations"]),
+                **labels,
                 "subject": subject,
                 "html_body": html_body,
+                "template_label": "已保存的定制正文" if r["email"] in html_overrides else "本刊通知模板",
             })
         except Exception as e:
             previews.append({
-                "email": r["email"],
-                "author_name": r["author_name"],
-                "citation_count": len(r["citations"]),
+                **labels,
                 "subject": "渲染失败",
                 "html_body": f"<p>模板渲染错误: {e}</p>",
             })
+
+    # 同名的几个学者合成一组：默认全部发送，展开后可只选其中一个邮箱。
+    recipient_groups = {}
+    for index, p in enumerate(previews):
+        key = p["author_name"] if p["same_name_count"] > 1 else p["email"]
+        recipient_groups.setdefault(key, []).append(index)
 
     # 已发送记录（每 timestamp+email 只展示一行）
     sent_data = []
@@ -652,9 +667,20 @@ def send_page():
         except Exception:
             pass
 
+    template_example = None
+    template_error = None
+    if not previews:
+        try:
+            template_example = render_template_example(template_file, journal_config)
+        except Exception:
+            template_error = "暂时无法加载邮件模板，请检查配置中的模板文件后重试。"
+
     return render_template(
         "send_page.html",
+        template_example=template_example,
+        template_error=template_error,
         previews=previews,
+        recipient_groups=list(recipient_groups.values()),
         sent_data=sent_data,
         task_status=task_status,
     )
@@ -681,12 +707,14 @@ def run_send():
         return redirect(url_for("send_page"))
 
     selected = request.form.getlist("selected_emails[]")
-    if selected:
-        selected_set = set(selected)
-        recipients = [r for r in recipients if r["email"] in selected_set]
-        if not recipients:
-            flash("所选收件人无有效数据", "warning")
-            return redirect(url_for("send_page"))
+    if not selected:
+        flash("请先勾选本次要通知的收件人", "warning")
+        return redirect(url_for("send_page"))
+    selected_set = set(selected)
+    recipients = [r for r in recipients if r["email"] in selected_set]
+    if not recipients:
+        flash("所选收件人无有效数据", "warning")
+        return redirect(url_for("send_page"))
 
     template_file = str(app_path(config.get("email", {}).get("template_file", "templates/notification.html")))
     journal_config = config.get("journal", {})
@@ -1207,4 +1235,3 @@ if __name__ == "__main__":
     print("  请在浏览器中打开: http://127.0.0.1:5000")
     print("=" * 50)
     app.run(debug=True, host="127.0.0.1", port=5000)
-

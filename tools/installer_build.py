@@ -29,12 +29,15 @@ PROJECT_FILES = [
     "app.py",
     "config.example.yaml",
     "db_lookup.py",
+    "discipline.py",
     "extract_references.py",
     "lookup_authors.py",
     "main.py",
     "requirements.txt",
     "send_emails.py",
     "templates",
+    "static",
+    "学科规则.xlsx",
     "启动系统.bat",
 ]
 

@@ -1,190 +1,49 @@
 {% extends "base.html" %}
-{% block title %}预览与发送{% endblock %}
-
+{% block title %}预览通知{% endblock %}
 {% block content %}
-<style>
-#sentLogList {
-    max-height: none;
-    height: calc(100vh - 660px);
-    min-height: 80px;
-    overflow-y: auto;
-    resize: vertical;
-}
-#previewFrame {
-    height: calc(100vh - 310px) !important;
-    min-height: 300px;
-}
-</style>
-<div class="page-header">
-    <h1><span class="badge bg-primary rounded-circle me-2">3</span> 预览与发送</h1>
-    <p>预览邮件内容，确认无误后发送引用通知</p>
+<div class="page-header"><div><h1>预览引用通知</h1><p>{% if previews %}已套用本刊通知模板，核对内容后勾选收件人。{% else %}本刊通知模板已内置，匹配邮箱后自动填入作者与引用信息。{% endif %}</p></div><span class="section-note">{% if previews %}{{ previews|length }} 个邮箱 · 按邮箱合并引用{% else %}《{{ current_journal.name }}》{% endif %}</span></div>
+<div class="workspace-grid">
+<section class="card"><div class="card-header section-heading"><h2>收件人 <span class="count">{{ recipient_groups|length }}</span></h2></div>
+{% if previews %}<div class="p-3"><input type="search" id="recipientFilter" class="form-control" aria-label="搜索收件人" placeholder="搜索作者或邮箱"></div>
+<label class="recipient-select"><input type="checkbox" aria-label="选择当前列表全部收件人" id="selectAllRecipients" class="recipient-check-all">选择当前列表<span class="ms-auto">已选 <span id="sendCount2" aria-live="polite">0</span></span></label>
+<div class="recipient-list">{% for group in recipient_groups %}{% set gi = loop.index0 %}{% set p = previews[group[0]] %}{% set emails %}{% for i in group %}{{ previews[i].email }}{{ ' ' if not loop.last }}{% endfor %}{% endset %}
+<div class="recipient-item" data-name="{{ p.author_name|lower }}" data-email="{{ emails|lower }}">
+<div class="recipient-row"><input type="checkbox" class="recipient-check" data-emails="{{ emails }}" aria-label="选择 {{ p.author_name or p.email }}"><button type="button" class="preview-item" data-index="{{ group[0] }}" aria-pressed="false"><span class="citation-count">{{ p.citation_count }} 条引用</span><strong>{{ p.author_name or '未知作者' }}</strong>{% if p.positions %}<span class="author-tag">{{ p.positions }}</span>{% endif %}{% if group|length > 1 %}<span class="author-tag same-name">同名 {{ group|length }} 人</span><small data-pick-label>默认全部 {{ group|length }} 个邮箱都发</small>{% else %}<small>{{ p.email }}</small>{% endif %}</button></div>
+{% if group|length > 1 %}<details class="same-name-choice"><summary>展开，只选其中一个邮箱</summary>
+<label><input type="radio" name="pick{{ gi }}" value="" checked>全部 {{ group|length }} 个邮箱都发</label>
+{% for i in group %}{% set c = previews[i] %}<label><input type="radio" name="pick{{ gi }}" value="{{ c.email }}"><span>{{ c.email }}<span class="candidate-meta">{{ c.institution or '单位未记录' }}{% if c.discipline_verdict %} · {{ c.discipline_verdict }}{% endif %}</span></span><button type="button" class="preview-item candidate-preview" data-index="{{ i }}" aria-pressed="false">预览</button></label>{% endfor %}
+</details>{% endif %}
+</div>{% endfor %}</div><p class="search-empty" id="recipientEmpty" hidden>没有匹配的收件人，试试其他关键词。</p>
+{% else %}<div class="empty-state compact"><i class="bi bi-people empty-icon" aria-hidden="true"></i><h2>还没有收件人</h2><p>右侧是本刊正式通知模板。<br>完成邮箱匹配后，即可生成每位作者的通知。</p><a class="btn btn-outline-primary" href="{{ url_for('lookup_page') }}">去核对邮箱</a></div>{% endif %}
+</section>
+<section class="card"><div class="card-header section-heading"><h2>{{ '邮件预览' if previews else '通知模板预览' }}</h2>{% if previews %}<button type="button" class="btn btn-sm btn-link" id="editCurrentRecipient">修改收件人</button>{% endif %}</div><div class="card-body">
+{% if previews %}<p class="section-note mb-3" id="templateLabel">{{ previews[0].template_label }}</p><dl class="mail-meta"><dt>收件人</dt><dd><span id="previewAuthor">{{ previews[0].author_name }}</span> &lt;<span id="previewTo">{{ previews[0].email }}</span>&gt;</dd><dt>主题</dt><dd id="previewSubject">{{ previews[0].subject }}</dd></dl><div class="email-preview-frame"><iframe id="previewFrame" title="引用通知邮件预览" sandbox="" srcdoc="{{ previews[0].html_body|e }}"></iframe></div>
+{% elif template_example %}
+<div class="template-note"><i class="bi bi-file-earmark-check" aria-hidden="true"></i><div><strong>本刊通知模板</strong><p>已包含正式通知、引用明细、感谢语、刊物介绍与编辑部落款。<br>【】内为待填信息；生成通知时自动替换。</p></div></div>
+<dl class="mail-meta"><dt>主题</dt><dd>{{ template_example.subject }}</dd></dl>
+<div class="email-preview-frame"><iframe id="templateExampleFrame" title="本刊通知模板示例（待填信息）" sandbox="" srcdoc="{{ template_example.html_body|e }}"></iframe></div>
+{% else %}<div class="alert alert-warning" role="alert">{{ template_error }}</div>{% endif %}
+</div></section>
 </div>
-
-{% if task_status.running and task_status.stage == '邮件发送' %}
-<div class="task-running mb-3">
-    <span class="spinner-border spinner-border-sm text-warning"></span>
-    <strong>邮件正在发送中...</strong>
-    <span class="text-muted ms-2">{{ task_status.progress }}</span>
-    <button class="btn btn-sm btn-outline-secondary ms-auto" onclick="location.reload()">
-        <i class="bi bi-arrow-clockwise"></i> 刷新
-    </button>
-</div>
-{% endif %}
-
-<div class="row g-3">
-    <!-- 左侧：邮件列表 -->
-    <div class="col-md-4">
-        <div class="card mb-3">
-            <div class="card-header">
-                <i class="bi bi-envelope-paper"></i> 待发送邮件
-                <span class="badge bg-primary float-end">{{ previews|length }}</span>
-            </div>
-            <div class="card-body p-0">
-                {% if previews %}
-                <!-- 搜索筛选框 -->
-                <div class="px-3 pt-2 pb-1">
-                    <input type="text" id="recipientFilter" class="form-control form-control-sm" placeholder="搜索作者名/邮箱...">
-                </div>
-                <!-- 全选行 -->
-                <div class="list-group-item py-1 bg-light d-flex align-items-center gap-2">
-                    <input type="checkbox" id="selectAllRecipients" checked>
-                    <small class="text-muted">全选</small>
-                </div>
-                <div class="px-3 py-1 bg-light border-bottom">
-                    <small class="text-muted">已选 <span id="sendCount2">{{ previews|length }}</span> 封，取消勾选的将不发送</small>
-                </div>
-                <div class="list-group list-group-flush" style="max-height:400px;overflow-y:auto">
-                    {% for p in previews %}
-                    <div class="list-group-item py-2 recipient-item" data-name="{{ p.author_name|lower }}" data-email="{{ p.email|lower }}">
-                        <div class="d-flex align-items-start gap-2">
-                            <input type="checkbox" class="recipient-check mt-1" value="{{ p.email }}" checked>
-                            <a href="#" class="preview-item flex-grow-1 text-decoration-none text-dark" data-index="{{ loop.index0 }}">
-                                <div class="d-flex justify-content-between">
-                                    <strong class="small">{{ p.author_name or '未知作者' }}</strong>
-                                    <span class="badge bg-secondary ms-1">{{ p.citation_count }}</span>
-                                </div>
-                                <small class="text-muted">{{ p.email }}</small>
-                            </a>
-                            <button type="button" class="btn btn-sm btn-outline-primary py-0 px-1"
-                                onclick="openEditRecipient('{{ p.email|e }}', '{{ p.author_name|e }}')"
-                                title="编辑收件人">
-                                <i class="bi bi-pencil"></i>
-                            </button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1"
-                                onclick="openEditEmail({{ loop.index0 }})"
-                                title="编辑邮件内容">
-                                <i class="bi bi-file-earmark-text"></i>
-                            </button>
-                            <form method="POST" action="{{ url_for('delete_send_recipient') }}"
-                                onsubmit="return confirm('确定删除该收件人？')">
-                                <input type="hidden" name="email" value="{{ p.email }}">
-                                <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-1">
-                                    <i class="bi bi-trash"></i>
-                                </button>
-                            </form>
-                        </div>
-                    </div>
-                    {% endfor %}
-                </div>
-                {% else %}
-                <div class="text-center text-muted py-4">
-                    <i class="bi bi-inbox" style="font-size:2em"></i>
-                    <p class="mt-2 mb-0">暂无可发送的邮件</p>
-                    <p class="small">请先完成第一步和第二步</p>
-                </div>
-                {% endif %}
-            </div>
-        </div>
-
-        {% if previews %}
-        <form method="POST" action="{{ url_for('run_send') }}" id="sendForm"
-            onsubmit="return prepareSendForm()">
-            <button type="submit" class="btn btn-success w-100 btn-lg"
-                id="sendBtn" {{ 'disabled' if task_status.running }}>
-                <i class="bi bi-send"></i> 发送已选 <span id="sendCount">{{ previews|length }}</span> 封
-            </button>
-        </form>
-        {% endif %}
-
-        <!-- 发送统计 -->
-        {% if sent_data %}
-        <div class="card mt-3">
-            <div class="card-header d-flex align-items-center gap-2">
-                <i class="bi bi-clock-history"></i> 发送记录
-                <span class="badge bg-secondary ms-1">{{ sent_data|length }}</span>
-                <input type="text" id="sentLogFilter" class="form-control form-control-sm ms-auto" style="max-width:140px" placeholder="搜索邮箱...">
-            </div>
-            <div class="card-body p-0">
-                <div id="sentLogList" class="list-group list-group-flush">
-                    {% for s in sent_data|reverse %}
-                    <div class="list-group-item py-1 sent-log-item" data-email="{{ s.email|lower }}">
-                        <small>
-                            {% if s.status == '成功' %}
-                            <i class="bi bi-check-circle text-success"></i>
-                            {% else %}
-                            <i class="bi bi-x-circle text-danger"></i>
-                            {% endif %}
-                            {{ s.email }}
-                            <span class="text-muted ms-1">{{ s.timestamp[:10] if s.timestamp else '' }}</span>
-                            — {{ s.status }}
-                        </small>
-                    </div>
-                    {% endfor %}
-                </div>
-            </div>
-        </div>
-        <a href="{{ url_for('export_sent_log') }}" class="btn btn-outline-success w-100 mt-2">
-            <i class="bi bi-file-earmark-excel"></i> 导出发送记录 Excel
-        </a>
-        {% endif %}
-    </div>
-
-    <!-- 右侧：邮件预览 -->
-    <div class="col-md-8">
-        <div class="card">
-            <div class="card-header">
-                <i class="bi bi-eye"></i> 邮件内容预览
-            </div>
-            <div class="card-body">
-                {% if previews %}
-                <div id="previewContainer">
-                    <div class="mb-2">
-                        <strong>收件人：</strong> <span id="previewTo">{{ previews[0].email }}</span><br>
-                        <strong>作者名：</strong> <span id="previewAuthor">{{ previews[0].author_name or '未知' }}</span><br>
-                        <strong>主　题：</strong> <span id="previewSubject">{{ previews[0].subject }}</span>
-                    </div>
-                    <div class="email-preview-frame">
-                        <iframe id="previewFrame" srcdoc="{{ previews[0].html_body|e }}"></iframe>
-                    </div>
-                </div>
-                {% else %}
-                <div class="text-center text-muted py-5">
-                    <i class="bi bi-envelope-open" style="font-size:3em"></i>
-                    <p class="mt-2">请先完成前两步，生成邮件数据后即可预览</p>
-                </div>
-                {% endif %}
-            </div>
-        </div>
-    </div>
-</div>
-
+{% if sent_data %}<details class="disclosure"><summary>发送记录 <span class="count">{{ sent_data|length }}</span></summary><div class="disclosure-body"><div class="toolbar"><input type="search" id="sentLogFilter" class="form-control search-field" aria-label="搜索发送记录" placeholder="搜索收件邮箱"><a href="{{ url_for('export_sent_log') }}" class="btn btn-outline-secondary">导出记录 Excel</a></div><div class="table-responsive"><table class="table"><thead><tr><th>邮箱</th><th>发送时间</th><th>结果</th></tr></thead><tbody>{% for s in sent_data|reverse %}<tr class="sent-log-item" data-email="{{ s.email|lower }}"><td>{{ s.email }}</td><td>{{ s.timestamp or '' }}</td><td>{{ s.status }}</td></tr>{% endfor %}</tbody></table></div></div></details>{% endif %}
+<div class="action-bar"><a class="btn btn-link" href="{{ url_for('lookup_page') }}"><i class="bi bi-arrow-left" aria-hidden="true"></i>核对邮箱</a><div class="actions"><p>仅发送勾选的收件人</p>{% if previews %}<form method="POST" action="{{ url_for('run_send') }}" id="sendForm"><button type="submit" class="btn btn-primary" id="sendBtn" data-running="{{ 'true' if task_status.running else 'false' }}" disabled><i class="bi bi-send" aria-hidden="true"></i>发送已选 <span id="sendCount">0</span> 封</button></form>{% else %}<button class="btn btn-primary" disabled>发送通知</button>{% endif %}</div></div>
 <!-- 编辑收件人 Modal -->
-<div class="modal fade" id="editRecipientModal" tabindex="-1">
+<div class="modal fade" id="editRecipientModal" tabindex="-1" aria-labelledby="editRecipientTitle">
   <div class="modal-dialog">
     <div class="modal-content">
       <div class="modal-header">
-        <h5 class="modal-title">编辑收件人</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <h5 class="modal-title" id="editRecipientTitle">修改收件人</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭窗口"></button>
       </div>
       <form method="POST" action="/send/edit-recipient">
         <div class="modal-body">
           <input type="hidden" name="original_email" id="editOriginalEmail">
           <div class="mb-3">
-            <label class="form-label">邮箱地址</label>
+            <label class="form-label" for="editNewEmail">邮箱地址</label>
             <input type="email" class="form-control" name="new_email" id="editNewEmail" required>
           </div>
           <div class="mb-3">
-            <label class="form-label">作者姓名</label>
+            <label class="form-label" for="editNewAuthorName">作者姓名</label>
             <input type="text" class="form-control" name="new_author_name" id="editNewAuthorName">
           </div>
         </div>
@@ -197,158 +56,57 @@
   </div>
 </div>
 
-<!-- 编辑邮件内容 Modal -->
-<div class="modal fade" id="editEmailModal" tabindex="-1">
-  <div class="modal-dialog modal-xl">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title">编辑邮件内容</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-      </div>
-      <form method="POST" action="/send/save-email-override">
-        <div class="modal-body">
-          <input type="hidden" name="email" id="editEmailAddr">
-          <div class="mb-2">
-            <label class="form-label small text-muted">收件人：<span id="editEmailAddrDisplay"></span></label>
-          </div>
-          <div class="row g-2">
-            <div class="col-md-6">
-              <label class="form-label small">HTML 源码</label>
-              <textarea class="form-control font-monospace" name="html_body" id="editEmailHtml"
-                rows="18" style="font-size:11px;resize:vertical"
-                oninput="document.getElementById('editEmailPreview').srcdoc=this.value"></textarea>
-            </div>
-            <div class="col-md-6">
-              <label class="form-label small">实时预览</label>
-              <iframe id="editEmailPreview" style="width:100%;height:400px;border:1px solid #ddd;border-radius:4px;"></iframe>
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-          <button type="submit" class="btn btn-primary">保存修改</button>
-        </div>
-      </form>
-    </div>
-  </div>
-</div>
 
 {% endblock %}
-
 {% block scripts %}
-{% if previews %}
 <script>
 const previews = {{ previews|tojson }};
-const items = document.querySelectorAll('.preview-item');
-const frame = document.getElementById('previewFrame');
-const toEl = document.getElementById('previewTo');
-const subjectEl = document.getElementById('previewSubject');
-
-// 默认高亮第一个
-if (items.length > 0) items[0].classList.add('active');
-
-items.forEach(item => {
-    item.addEventListener('click', function(e) {
-        e.preventDefault();
-        const idx = parseInt(this.dataset.index);
-        const p = previews[idx];
-
-        // 更新预览
-        frame.srcdoc = p.html_body;
-        toEl.textContent = p.email;
-        const authorEl = document.getElementById('previewAuthor');
-        if (authorEl) authorEl.textContent = p.author_name || '未知';
-        subjectEl.textContent = p.subject;
-
-        // 高亮
-        items.forEach(i => i.classList.remove('active'));
-        this.classList.add('active');
-    });
-});
-
-// 筛选
-document.getElementById('recipientFilter').addEventListener('input', function() {
-    const q = this.value.toLowerCase();
-    document.querySelectorAll('.recipient-item').forEach(item => {
-        const match = item.dataset.name.includes(q) || item.dataset.email.includes(q);
-        item.style.display = match ? '' : 'none';
-    });
-});
-
-// 全选
-document.getElementById('selectAllRecipients').addEventListener('change', function() {
-    document.querySelectorAll('.recipient-item').forEach(item => {
-        if (item.style.display !== 'none') {
-            item.querySelector('.recipient-check').checked = this.checked;
-        }
-    });
-    updateSendCount();
-});
-
-document.querySelectorAll('.recipient-check').forEach(cb => {
-    cb.addEventListener('change', updateSendCount);
-});
-
-function updateSendCount() {
-    const n = document.querySelectorAll('.recipient-check:checked').length;
-    document.getElementById('sendCount').textContent = n;
-    const sc2 = document.getElementById('sendCount2');
-    if (sc2) sc2.textContent = n;
-    document.getElementById('sendBtn').disabled = n === 0;
+let currentPreview = 0;
+const items = [...document.querySelectorAll('.preview-item')];
+function showPreview(idx) {
+ currentPreview=idx; const p=previews[idx];
+ document.getElementById('previewFrame').srcdoc=p.html_body;
+ document.getElementById('previewTo').textContent=p.email;
+ document.getElementById('previewAuthor').textContent=p.author_name || '未知作者';
+ document.getElementById('previewSubject').textContent=p.subject;
+ document.getElementById('templateLabel').textContent=p.template_label || '邮件内容待检查';
+ items.forEach(el=>{const on=Number(el.dataset.index)===idx;el.classList.toggle('active',on);el.setAttribute('aria-pressed',String(on));});
 }
-
-function prepareSendForm() {
-    const form = document.getElementById('sendForm');
-    form.querySelectorAll('input[name="selected_emails[]"]').forEach(el => el.remove());
-    const checked = document.querySelectorAll('.recipient-check:checked');
-    if (checked.length === 0) { alert('请至少选择一位收件人'); return false; }
-    checked.forEach(cb => {
-        const inp = document.createElement('input');
-        inp.type = 'hidden'; inp.name = 'selected_emails[]'; inp.value = cb.value;
-        form.appendChild(inp);
-    });
-    const n = checked.length;
-    return confirm(`确定向 ${n} 位作者发送邮件吗？`);
+items.forEach(item=>item.addEventListener('click',()=>showPreview(Number(item.dataset.index))));
+function visibleRecipients(){return [...document.querySelectorAll('.recipient-item')].filter(el=>!el.hidden);}
+// 同名一组：选了某个邮箱就只发它，没选就全部发。
+function pickedEmails(cb){const pick=cb.closest('.recipient-item').querySelector('input[type=radio]:checked');return pick&&pick.value?[pick.value]:cb.dataset.emails.split(' ');}
+function selectedEmails(){return [...document.querySelectorAll('.recipient-check:checked')].flatMap(pickedEmails);}
+function updateSendCount(){
+ const checks=[...document.querySelectorAll('.recipient-check')];const n=checks.filter(cb=>cb.checked).length;
+ document.getElementById('sendCount').textContent=selectedEmails().length; document.getElementById('sendCount2').textContent=n;
+ const btn=document.getElementById('sendBtn');btn.disabled=n===0 || btn.dataset.running==='true';
+ const visible=visibleRecipients().map(el=>el.querySelector('.recipient-check')); const selected=visible.filter(cb=>cb.checked).length;
+ const all=document.getElementById('selectAllRecipients');all.checked=visible.length>0 && selected===visible.length;all.indeterminate=selected>0 && selected<visible.length;
 }
-
-function openEditRecipient(email, authorName) {
-    document.getElementById('editOriginalEmail').value = email;
-    document.getElementById('editNewEmail').value = email;
-    document.getElementById('editNewAuthorName').value = authorName;
-    new bootstrap.Modal(document.getElementById('editRecipientModal')).show();
+if(previews.length){
+ showPreview(0);
+ document.getElementById('recipientFilter').addEventListener('input',function(){const q=this.value.toLowerCase();document.querySelectorAll('.recipient-item').forEach(el=>el.hidden=!(el.dataset.name.includes(q)||el.dataset.email.includes(q)));document.getElementById('recipientEmpty').hidden=visibleRecipients().length>0;updateSendCount();});
+ document.getElementById('selectAllRecipients').addEventListener('change',function(){visibleRecipients().forEach(el=>el.querySelector('.recipient-check').checked=this.checked);updateSendCount();});
+ document.querySelectorAll('.recipient-check').forEach(cb=>cb.addEventListener('change',updateSendCount));
+ document.querySelectorAll('.same-name-choice input[type=radio]').forEach(radio=>radio.addEventListener('change',function(){
+  const item=this.closest('.recipient-item');item.querySelector('.recipient-check').checked=true;
+  item.querySelector('[data-pick-label]').textContent=this.value?`只发 ${this.value}`:this.parentElement.textContent.trim();
+  updateSendCount();
+ }));
+ document.getElementById('sendForm').addEventListener('submit',function(event){
+  const emails=selectedEmails();
+  if(!emails.length || document.getElementById('sendBtn').dataset.running==='true' || !confirm(`确认发送 ${emails.length} 封《{{ current_journal.name }}》引用通知？`)){event.preventDefault();return;}
+  this.querySelectorAll('input[name="selected_emails[]"]').forEach(el=>el.remove());
+  emails.forEach(email=>{const input=document.createElement('input');input.type='hidden';input.name='selected_emails[]';input.value=email;this.appendChild(input);});
+  document.getElementById('sendBtn').disabled=true;
+ });
+ document.getElementById('editCurrentRecipient').addEventListener('click',()=>{
+  const p=previews[currentPreview];document.getElementById('editOriginalEmail').value=p.email;document.getElementById('editNewEmail').value=p.email;document.getElementById('editNewAuthorName').value=p.author_name;
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('editRecipientModal')).show();
+ });
+ updateSendCount();
 }
-
-function openEditEmail(idx) {
-    const p = previews[idx];
-    document.getElementById('editEmailAddr').value = p.email;
-    document.getElementById('editEmailAddrDisplay').textContent = p.email;
-    document.getElementById('editEmailHtml').value = p.html_body;
-    document.getElementById('editEmailPreview').srcdoc = p.html_body;
-    new bootstrap.Modal(document.getElementById('editEmailModal')).show();
-}
-
-// 发送记录搜索
-const sentFilter = document.getElementById('sentLogFilter');
-if (sentFilter) {
-    sentFilter.addEventListener('input', function() {
-        const q = this.value.toLowerCase();
-        document.querySelectorAll('.sent-log-item').forEach(item => {
-            item.style.display = item.dataset.email.includes(q) ? '' : 'none';
-        });
-    });
-}
-
-updateSendCount();
+const sentFilter=document.getElementById('sentLogFilter');if(sentFilter)sentFilter.addEventListener('input',function(){document.querySelectorAll('.sent-log-item').forEach(el=>el.hidden=!el.dataset.email.includes(this.value.toLowerCase()));});
 </script>
-{% endif %}
-
-{% if task_status.running and task_status.stage == '邮件发送' %}
-<script>
-setInterval(function() {
-    fetch('/api/task-status')
-        .then(r => r.json())
-        .then(data => { if (!data.running) location.reload(); });
-}, 5000);
-</script>
-{% endif %}
 {% endblock %}

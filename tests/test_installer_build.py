@@ -68,3 +68,21 @@ class InstallerBuildTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_distribution_contains_complete_notification_template(tmp_path):
+    from tools.installer_build import copy_project_files
+    from send_emails import render_template_example
+    import app
+    root = Path(__file__).resolve().parents[1]
+    destination = tmp_path / 'app'
+    copy_project_files(root, destination)
+    template = destination / 'templates/notification.html'
+    assert template.read_bytes() == (root / 'templates/notification.html').read_bytes()
+    for journal in app.JOURNALS.values():
+        example = render_template_example(str(template), journal)
+        assert journal['name'] in example['subject']
+        assert journal['intro'] in example['html_body']
+        assert journal['editorial_office'] in example['html_body']
+    assert not (destination / 'config.yaml').exists()
+    assert not (destination / 'data').exists()

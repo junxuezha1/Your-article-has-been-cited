@@ -1,104 +1,24 @@
 {% extends "base.html" %}
-{% block title %}提取参考文献{% endblock %}
-
+{% block title %}导入文章{% endblock %}
 {% block content %}
-<div class="page-header">
-    <h1><span class="badge bg-primary rounded-circle me-2">1</span> 提取参考文献</h1>
-    <p>上传本刊文章，自动提取其中的参考文献列表</p>
-</div>
-
-{% if task_status.running and task_status.stage == '参考文献提取' %}
-<div class="task-running mb-3">
-    <span class="spinner-border spinner-border-sm text-warning"></span>
-    <strong>参考文献提取正在运行中...</strong>
-    <span class="text-muted ms-2">{{ task_status.progress }}</span>
-    <button class="btn btn-sm btn-outline-secondary ms-auto" onclick="location.reload()">
-        <i class="bi bi-arrow-clockwise"></i> 刷新
-    </button>
-</div>
-{% endif %}
-
-<div class="row g-3">
-    <!-- 左侧：上传区域 -->
-    <div class="col-md-4">
-        <div class="card mb-3">
-            <div class="card-header"><i class="bi bi-cloud-upload"></i> 上传文章</div>
-            <div class="card-body">
-                <form method="POST" action="{{ url_for('upload_files') }}" enctype="multipart/form-data">
-                    <div class="mb-3">
-                        <input type="file" class="form-control" name="files" multiple
-                            accept=".doc,.docx,.pdf">
-                        <div class="form-text">支持 .doc、.docx 和 .pdf 格式，可多选</div>
-                    </div>
-                    <button type="submit" class="btn btn-primary w-100">
-                        <i class="bi bi-upload"></i> 上传
-                    </button>
-                </form>
-            </div>
-        </div>
-
-        <!-- 已上传文件列表 -->
-        <div class="card mb-3">
-            <div class="card-header">
-                <i class="bi bi-folder2-open"></i> 已上传文件
-                <span class="badge bg-secondary float-end">{{ files|length }}</span>
-            </div>
-            <div class="card-body p-0">
-                {% if files %}
-                <div class="list-group list-group-flush">
-                    {% for f in files %}
-                    <div class="list-group-item d-flex justify-content-between align-items-center py-2">
-                        <div>
-                            <i class="bi bi-file-earmark-{{ 'word' if f.type == '.docx' else 'pdf' }}"></i>
-                            <small>{{ f.name }}</small>
-                            <br><small class="text-muted">{{ f.size }}</small>
-                        </div>
-                        <form method="POST" action="{{ url_for('delete_file', filename=f.name) }}"
-                            onsubmit="return confirm('确定删除？')">
-                            <button type="submit" class="btn btn-sm btn-outline-danger">
-                                <i class="bi bi-trash"></i>
-                            </button>
-                        </form>
-                    </div>
-                    {% endfor %}
-                </div>
-                {% else %}
-                <div class="text-center text-muted py-4">
-                    <i class="bi bi-inbox" style="font-size:2em"></i>
-                    <p class="mt-2 mb-0">暂无文件</p>
-                </div>
-                {% endif %}
-            </div>
-        </div>
-
-        {% if files %}
-        <form method="POST" action="{{ url_for('run_extract') }}">
-            <button type="submit" class="btn btn-success w-100 btn-lg">
-                <i class="bi bi-play-fill"></i> 开始提取参考文献
-            </button>
-        </form>
-        {% endif %}
-    </div>
-
-    <!-- 右侧：提取结果 -->
-    <div class="col-md-8">
-        <div class="card">
-            <div class="card-header d-flex align-items-center justify-content-between">
-                <div>
-                    <i class="bi bi-table"></i> 论文
-                    <span class="badge bg-secondary ms-1">{{ references|length }} 条</span>
-                    <small class="text-muted ms-2">进入邮箱检索和邮件发送流程</small>
-                </div>
-                <input type="text" id="refFilter" placeholder="搜索标题/作者..." class="form-control form-control-sm" style="width:200px">
-            </div>
-            <div class="card-body p-0">
-                {% if references %}
+<div class="page-header"><div><h1>导入文章</h1><p>导入本刊文章，整理需要通知的被引作者。</p></div><span class="section-note">Word / PDF · 支持多篇导入</span></div>
+<div class="workspace-grid">
+<aside>
+<section class="card"><div class="card-body">
+<form method="POST" action="{{ url_for('upload_files') }}" enctype="multipart/form-data">
+<div class="upload-zone"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i><h2>添加本刊文章</h2><p>选择 Word 或 PDF 文件<br>一次可以导入多篇</p><label class="visually-hidden" for="articleFiles">选择文章文件</label><input type="file" id="articleFiles" class="form-control" name="files" multiple accept=".doc,.docx,.pdf" required><button type="submit" class="btn btn-outline-primary w-100" {{ 'disabled' if task_status.running }}>导入所选文件</button></div></form>
+{% if files %}<div class="section-heading mt-4 mb-1"><h2>已导入</h2><span class="count">{{ files|length }} 篇</span></div><ul class="file-list">{% for f in files %}<li><i class="bi bi-file-earmark-text file-icon" aria-hidden="true"></i><div class="file-name">{{ f.name }}<small>{{ f.size }}</small></div><form method="POST" action="{{ url_for('delete_file', filename=f.name) }}" onsubmit="return confirm('移除这篇文章文件？已有提取结果不会随之删除。')"><button class="btn btn-sm btn-link" type="submit" aria-label="移除 {{ f.name }}" {{ 'disabled' if task_status.running }}>移除</button></form></li>{% endfor %}</ul>
+<form method="POST" action="{{ url_for('run_extract') }}" class="mt-3"><button type="submit" class="btn btn-primary w-100" {{ 'disabled' if task_status.running }}>{{ '重新提取参考文献' if references else '提取参考文献' }}<i class="bi bi-arrow-right" aria-hidden="true"></i></button></form>{% endif %}
+</div></section><p class="quiet-note">提取后可在右侧核对文献。<br>书籍、法规等将单独收起，不进入通知流程。</p>
+</aside>
+<div><section class="card"><div class="card-header section-heading"><h2>参考文献 <span class="count">{{ references|length }}</span></h2>{% if references %}<input type="search" id="refFilter" aria-label="搜索参考文献" placeholder="搜索标题或作者" class="form-control search-field">{% endif %}</div>
+{% if references %}
                 <!-- 批量操作工具栏 -->
                 <div id="refBatchBar" class="d-none px-3 py-2 bg-light border-bottom d-flex align-items-center gap-2">
                     <span id="refSelectedCount" class="text-muted small">已选 0 条</span>
                     <form method="POST" action="{{ url_for('delete_refs_batch') }}" id="refBatchForm">
                         <button type="submit" class="btn btn-sm btn-danger" onclick="return fillBatchIndices('refBatchForm','refSelectedCount') && confirm('确定删除所选？')">
-                            <i class="bi bi-trash"></i> 删除所选
+                            <i class="bi bi-trash" aria-hidden="true"></i> 删除所选
                         </button>
                     </form>
                 </div>
@@ -106,69 +26,40 @@
                     <table class="table table-hover table-sm mb-0" id="refTable">
                         <thead>
                             <tr>
-                                <th style="width:36px"><input type="checkbox" id="selectAllRefs"></th>
-                                <th style="width:40px">#</th>
-                                <th>来源文章</th>
+                                <th style="width:36px"><input type="checkbox" aria-label="选择当前列表全部记录" id="selectAllRefs"></th>
+
+
                                 <th>参考文献标题</th>
                                 <th>作者</th>
                                 <th>年份</th>
-                                <th>DOI</th>
-                                <th style="width:50px"></th>
+
+
                             </tr>
                         </thead>
                         <tbody>
                             {% for ref in references %}
                             <tr>
-                                <td><input type="checkbox" class="row-check" value="{{ loop.index0 }}"></td>
-                                <td>{{ ref.ref_number if ref.ref_number and ref.ref_number == ref.ref_number else loop.index }}</td>
-                                <td><small class="text-muted">{{ ref.source_file or '' }}</small></td>
-                                <td>{{ (ref.title|string)[:60] }}{{ '...' if (ref.title|string)|length > 60 }}</td>
+                                <td><input type="checkbox" aria-label="选择这条参考文献" class="row-check" value="{{ loop.index0 }}"></td>
+                                <td class="title-cell">{{ ref.title }}<span class="subline">{{ ref.source_file or "" }}</span></td>
                                 <td><small>{{ (ref.authors|string)[:30] }}{{ '...' if (ref.authors|string)|length > 30 }}</small></td>
                                 <td>{{ ref.year if ref.year and ref.year == ref.year else '' }}</td>
-                                <td><small>{{ (ref.doi|string)[:25] if ref.doi and ref.doi == ref.doi else '-' }}</small></td>
-                                <td>
-                                    <form method="POST" action="{{ url_for('delete_ref_row') }}" onsubmit="return confirm('确定删除？')">
-                                        <input type="hidden" name="idx" value="{{ loop.index0 }}">
-                                        <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-1">
-                                            <i class="bi bi-trash"></i>
-                                        </button>
-                                    </form>
-                                </td>
                             </tr>
                             {% endfor %}
                         </tbody>
                     </table>
                 </div>
-                {% else %}
-                <div class="text-center text-muted py-5">
-                    <i class="bi bi-journal-text" style="font-size:2em"></i>
-                    <p class="mt-2 mb-0">暂无数据，请先上传文章并点击"开始提取"</p>
-                </div>
-                {% endif %}
-            </div>
-        </div>
-
-        {% if references %}
-        <div class="mt-3 text-end">
-            <a href="{{ url_for('download_file', filename='references.csv') }}" class="btn btn-sm btn-outline-secondary">
-                <i class="bi bi-download"></i> 下载 CSV
-            </a>
-            <a href="{{ url_for('lookup_page') }}" class="btn btn-sm btn-primary">
-                下一步：检索邮箱 <i class="bi bi-arrow-right"></i>
-            </a>
-        </div>
-        {% endif %}
-
+{% else %}<div class="empty-state"><i class="bi bi-journals empty-icon" aria-hidden="true"></i><h2>参考文献将在这里呈现</h2><p>先导入文章，再点击「提取参考文献」。<br>提取完成后，即可核对作者和邮箱。</p></div>{% endif %}
+</section>
         <!-- 其他文献区 -->
         {% if no_author_refs %}
         {% set foreign_count = no_author_refs | selectattr('ref_lang', 'equalto', '外文') | list | length %}
         {% set book_count = no_author_refs | selectattr('ref_category', 'equalto', '书籍') | list | length %}
         {% set policy_count = no_author_refs | selectattr('ref_category', 'equalto', '政策/法规') | list | length %}
         {% set other_count = no_author_refs | length - foreign_count - book_count - policy_count %}
-        <div class="card mt-4">
+        <details class="disclosure"><summary>其他文献 · {{ no_author_refs|length }} 条 <span class="ms-2">不参与邮箱检索</span></summary><div>
             <div class="card-header d-flex align-items-center justify-content-between bg-warning bg-opacity-10">
                 <div>
-                    <i class="bi bi-exclamation-triangle text-warning"></i>
+                    <i class="bi bi-exclamation-triangle text-warning" aria-hidden="true"></i>
                     <strong>其他</strong>
                     <span class="badge bg-warning text-dark ms-1">{{ no_author_refs|length }} 条</span>
                     {% if foreign_count %}<span class="badge bg-info text-dark ms-1">外文 {{ foreign_count }}</span>{% endif %}
@@ -178,9 +69,9 @@
                     <small class="text-muted ms-2">不进入邮箱检索，仅用于展示和下载。</small>
                 </div>
                 <div class="d-flex gap-2 align-items-center">
-                    <input type="text" id="noAuthorFilter" placeholder="搜索..." class="form-control form-control-sm" style="width:160px">
-                    <a href="{{ url_for('download_file', filename='other_references.csv') }}" class="btn btn-sm btn-outline-secondary">
-                        <i class="bi bi-download"></i>
+                    <input type="text" aria-label="搜索其他文献" id="noAuthorFilter" placeholder="搜索..." class="form-control form-control-sm" style="width:160px">
+                    <a href="{{ url_for('download_file', filename='other_references.csv') }}" class="btn btn-sm btn-outline-secondary" aria-label="下载其他文献 CSV">
+                        <i class="bi bi-download" aria-hidden="true"></i>
                     </a>
                 </div>
             </div>
@@ -191,13 +82,13 @@
                     <form method="POST" action="{{ url_for('promote_no_author_batch') }}" id="noAuthorPromoteForm">
                         <button type="submit" class="btn btn-sm btn-success"
                             onclick="return fillNoAuthorIndices('noAuthorPromoteForm') && confirm('确定将所选加入检索列表？')">
-                            <i class="bi bi-arrow-up-circle"></i> 转为论文
+                            <i class="bi bi-arrow-up-circle" aria-hidden="true"></i> 转为论文
                         </button>
                     </form>
                     <form method="POST" action="{{ url_for('delete_no_author_batch') }}" id="noAuthorDeleteForm">
                         <button type="submit" class="btn btn-sm btn-danger"
                             onclick="return fillNoAuthorIndices('noAuthorDeleteForm') && confirm('确定删除所选？')">
-                            <i class="bi bi-trash"></i> 删除所选
+                            <i class="bi bi-trash" aria-hidden="true"></i> 删除所选
                         </button>
                     </form>
                 </div>
@@ -205,7 +96,7 @@
                     <table class="table table-hover table-sm mb-0" id="noAuthorTable">
                         <thead>
                             <tr>
-                                <th style="width:36px"><input type="checkbox" id="selectAllNoAuthor"></th>
+                                <th style="width:36px"><input type="checkbox" aria-label="选择当前列表全部记录" id="selectAllNoAuthor"></th>
                                 <th style="width:40px">#</th>
                                 <th>来源文章</th>
                                 <th>标题</th>
@@ -219,7 +110,7 @@
                         <tbody>
                             {% for ref in no_author_refs %}
                             <tr>
-                                <td><input type="checkbox" class="no-author-check" value="{{ loop.index0 }}"></td>
+                                <td><input type="checkbox" aria-label="选择这条其他文献" class="no-author-check" value="{{ loop.index0 }}"></td>
                                 <td>{{ loop.index }}</td>
                                 <td><small class="text-muted">{{ ref.source_file or '' }}</small></td>
                                 <td>{{ (ref.title|string)[:60] }}{{ '...' if (ref.title|string)|length > 60 }}
@@ -240,14 +131,14 @@
                                 <td class="d-flex gap-1">
                                     <form method="POST" action="{{ url_for('promote_no_author') }}">
                                         <input type="hidden" name="idx" value="{{ loop.index0 }}">
-                                        <button type="submit" class="btn btn-sm btn-outline-success py-0 px-1" title="转为论文">
-                                            <i class="bi bi-arrow-up-circle"></i>
+                                        <button type="submit" class="btn btn-sm btn-outline-success py-0 px-1" title="转为论文" aria-label="将这条文献加入通知流程">
+                                            <i class="bi bi-arrow-up-circle" aria-hidden="true"></i>
                                         </button>
                                     </form>
                                     <form method="POST" action="{{ url_for('delete_no_author_row') }}" onsubmit="return confirm('确定删除？')">
                                         <input type="hidden" name="idx" value="{{ loop.index0 }}">
-                                        <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-1" title="删除">
-                                            <i class="bi bi-trash"></i>
+                                        <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-1" title="删除" aria-label="删除这条文献">
+                                            <i class="bi bi-trash" aria-hidden="true"></i>
                                         </button>
                                     </form>
                                 </td>
@@ -257,24 +148,12 @@
                     </table>
                 </div>
             </div>
-        </div>
-        {% else %}
-        <div class="card mt-4">
-            <div class="card-header bg-warning bg-opacity-10">
-                <i class="bi bi-archive text-warning"></i>
-                <strong>其他</strong>
-                <span class="badge bg-warning text-dark ms-1">0 条</span>
-                <small class="text-muted ms-2">不进入邮箱检索，仅用于展示和下载。</small>
-            </div>
-            <div class="card-body text-center text-muted py-4">
-                暂无其他文献。
-            </div>
-        </div>
+        </div></details>
         {% endif %}
-    </div>
-</div>
+{% if references %}<details class="disclosure"><summary>导出参考文献</summary><div class="disclosure-body"><a class="btn btn-outline-secondary" href="{{ url_for('download_file',filename='references.csv') }}">下载参考文献 CSV</a></div></details>{% endif %}
+</div></div>
+<div class="action-bar"><p>{% if references %}已提取 {{ references|length }} 条参考文献{% else %}完成提取后，继续核对作者邮箱{% endif %}</p><div class="actions">{% if references and not task_status.running %}<a class="btn btn-primary" href="{{ url_for('lookup_page') }}">下一步：核对邮箱 <i class="bi bi-arrow-right" aria-hidden="true"></i></a>{% else %}<button class="btn btn-primary" disabled>下一步：核对邮箱 <i class="bi bi-arrow-right" aria-hidden="true"></i></button>{% endif %}</div></div>
 {% endblock %}
-
 {% block scripts %}
 <script>
 // 有作者表格筛选
@@ -365,13 +244,5 @@ function fillNoAuthorIndices(formId) {
     return true;
 }
 </script>
-{% if task_status.running and task_status.stage == '参考文献提取' %}
-<script>
-setInterval(function() {
-    fetch('/api/task-status')
-        .then(r => r.json())
-        .then(data => { if (!data.running) location.reload(); });
-}, 3000);
-</script>
-{% endif %}
+
 {% endblock %}

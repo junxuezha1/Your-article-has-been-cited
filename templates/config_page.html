@@ -1,63 +1,57 @@
-﻿{% extends "base.html" %}
-{% block title %}系统配置{% endblock %}
+{% extends "base.html" %}
+{% block title %}设置{% endblock %}
 
 {% block content %}
-<div class="page-header">
-    <h1><i class="bi bi-gear"></i> 系统配置</h1>
-    <p>配置 SMTP 邮件发送和本地作者库参数</p>
-</div>
+<div class="page-header"><div>
+    <h1>编辑部设置</h1>
+    <p>管理发件邮箱、刊物信息与作者库。</p>
+</div></div>
 
-<form method="POST" action="{{ url_for('config_page') }}">
+<form method="POST" class="settings-form" action="{{ url_for('config_page') }}">
     <!-- SMTP 配置 -->
     <div class="card mb-3">
         <div class="card-header">
-            <i class="bi bi-envelope"></i> SMTP 邮件发送配置
+            <i class="bi bi-envelope" aria-hidden="true"></i> 发件邮箱
             <button type="button" class="btn btn-sm btn-outline-success float-end" id="testSmtpBtn">
-                <i class="bi bi-check-circle"></i> 测试连接
+                <i class="bi bi-check-circle" aria-hidden="true"></i> 测试已保存的连接
             </button>
         </div>
         <div class="card-body">
-            <div class="alert alert-info small">
-                <i class="bi bi-info-circle"></i>
-                <strong>什么是 SMTP？</strong>
-                SMTP 是邮件发送协议。脚本通过它来操作你的邮箱发邮件。你只需提供邮箱地址和授权码。<br>
-                <strong>QQ邮箱</strong>：登录网页版 → 设置 → 账户 → 开启 SMTP → 获取授权码。服务器 smtp.qq.com，端口 465。<br>
-                <strong>163邮箱</strong>：设置 → POP3/SMTP → 开启。服务器 smtp.163.com，端口 465。
-            </div>
+<details class="mb-4"><summary class="section-note">如何获取邮箱授权码？</summary><p class="quiet-note">在邮箱网页版的设置中启用 SMTP 服务，获取授权码。QQ 邮箱使用 smtp.qq.com、端口 465；163 邮箱使用 smtp.163.com、端口 465。填写授权码后先保存，再测试连接。</p></details>
             <div class="row g-3">
                 <div class="col-md-4">
-                    <label class="form-label">SMTP 服务器</label>
-                    <input type="text" class="form-control" name="smtp_server"
+                    <label class="form-label" for="field-smtp_server">SMTP 服务器</label>
+                    <input type="text" class="form-control" name="smtp_server" id="field-smtp_server"
                         value="{{ config.get('smtp', {}).get('server', 'smtp.qq.com') }}"
                         placeholder="smtp.qq.com">
                 </div>
                 <div class="col-md-2">
-                    <label class="form-label">端口</label>
-                    <input type="number" class="form-control" name="smtp_port"
+                    <label class="form-label" for="field-smtp_port">端口</label>
+                    <input type="number" class="form-control" name="smtp_port" id="field-smtp_port"
                         value="{{ config.get('smtp', {}).get('port', 465) }}">
                 </div>
                 <div class="col-md-2">
                     <label class="form-label">SSL</label>
                     <div class="form-check form-switch mt-2">
-                        <input class="form-check-input" type="checkbox" name="smtp_ssl"
+                        <input class="form-check-input" type="checkbox" name="smtp_ssl" id="smtpSsl"
                             {{ 'checked' if config.get('smtp', {}).get('use_ssl', True) }}>
-                        <label class="form-check-label">启用 SSL</label>
+                        <label class="form-check-label" for="smtpSsl">启用 SSL</label>
                     </div>
                 </div>
                 <div class="col-md-4">
-                    <label class="form-label">发件人显示名称</label>
-                    <input type="text" class="form-control" name="smtp_sender_name"
+                    <label class="form-label" for="field-smtp_sender_name">发件人显示名称</label>
+                    <input type="text" class="form-control" name="smtp_sender_name" id="field-smtp_sender_name"
                         value="{{ config.get('smtp', {}).get('sender_name', '《创新与创业教育》编辑部') }}">
                 </div>
                 <div class="col-md-6">
-                    <label class="form-label">邮箱地址</label>
-                    <input type="email" class="form-control" name="smtp_username"
+                    <label class="form-label" for="field-smtp_username">邮箱地址</label>
+                    <input type="email" class="form-control" name="smtp_username" id="field-smtp_username"
                         value="{{ config.get('smtp', {}).get('username', '') }}"
                         placeholder="your_email@qq.com">
                 </div>
                 <div class="col-md-6">
-                    <label class="form-label">密码 / 授权码</label>
-                    <input type="password" class="form-control" name="smtp_password"
+                    <label class="form-label" for="field-smtp_password">密码 / 授权码</label>
+                    <input type="password" class="form-control" name="smtp_password" id="field-smtp_password"
                         value="{{ config.get('smtp', {}).get('password', '') }}"
                         placeholder="授权码（非登录密码）">
                 </div>
@@ -68,22 +62,22 @@
 
     <!-- 刊物信息 -->
     <div class="card mb-3">
-        <div class="card-header"><i class="bi bi-journal-text"></i> 刊物信息</div>
+        <div class="card-header"><i class="bi bi-journal-text" aria-hidden="true"></i> 刊物信息</div>
         <div class="card-body">
             <div class="row g-3">
                 <div class="col-md-4">
-                    <label class="form-label">刊物名称（中文）</label>
-                    <input type="text" class="form-control" name="journal_name"
+                    <label class="form-label" for="field-journal_name">刊物名称（中文）</label>
+                    <input type="text" class="form-control" name="journal_name" id="field-journal_name"
                         value="{{ config.get('journal', {}).get('name', '创新与创业教育') }}">
                 </div>
                 <div class="col-md-4">
-                    <label class="form-label">刊物名称（英文）</label>
-                    <input type="text" class="form-control" name="journal_name_en"
+                    <label class="form-label" for="field-journal_name_en">刊物名称（英文）</label>
+                    <input type="text" class="form-control" name="journal_name_en" id="field-journal_name_en"
                         value="{{ config.get('journal', {}).get('name_en', 'Innovation and Entrepreneurship Education') }}">
                 </div>
                 <div class="col-md-4">
-                    <label class="form-label">刊物网站 URL</label>
-                    <input type="url" class="form-control" name="journal_website"
+                    <label class="form-label" for="field-journal_website">刊物网站 URL</label>
+                    <input type="url" class="form-control" name="journal_website" id="field-journal_website"
                         value="{{ config.get('journal', {}).get('website', '') }}"
                         placeholder="https://...">
                 </div>
@@ -93,26 +87,35 @@
 
     <!-- 本地作者库 -->
     <div class="card mb-3">
-        <div class="card-header"><i class="bi bi-database"></i> 本地作者库配置</div>
+        <div class="card-header"><i class="bi bi-database" aria-hidden="true"></i> 作者库</div>
         <div class="card-body">
             <div class="alert alert-light small mb-3">
-                系统当前通过本地 Excel 作者库检索邮箱，不再依赖外部学术 API。
+                系统通过已导入的学者邮箱库和本地 Excel 作者库检索邮箱。
             </div>
+            {% if scholar_catalog.records is defined %}
+            <div class="alert alert-success small" role="status">
+                已导入学者邮箱库：<strong>{{ '{:,}'.format(scholar_catalog.records) }}</strong> 条记录，覆盖
+                <strong>{{ scholar_catalog.schools }}</strong> 所高校。两种刊物共用此作者库。
+                同名多个邮箱会列为待核对，候选单位和来源可在检索结果中查看。
+            </div>
+            {% elif scholar_catalog.error %}
+            <div class="alert alert-warning small">{{ scholar_catalog.error }}</div>
+            {% endif %}
             <div class="row g-3">
                 <div class="col-md-6">
-                    <label class="form-label">作者库目录</label>
-                    <input type="text" class="form-control" name="local_db_dir"
+                    <label class="form-label" for="field-local_db_dir">作者库目录</label>
+                    <input type="text" class="form-control" name="local_db_dir" id="field-local_db_dir"
                         value="{{ config.get('paths', {}).get('local_db_dir', '数据') }}"
                         placeholder="数据">
-                    <div class="form-text">填写包含本地 `.xls` 作者库文件的目录名或路径。</div>
+                    <div class="form-text">填写包含已导入学者邮箱库或原有 .xls 作者库的目录名或路径。</div>
                 </div>
             </div>
         </div>
     </div>
 
-    <button type="submit" class="btn btn-primary">
-        <i class="bi bi-check-lg"></i> 保存配置
-    </button>
+    <div class="action-bar"><a href="{{ url_for('extract_page') }}" class="btn btn-link">返回工作台</a><button type="submit" class="btn btn-primary">
+        <i class="bi bi-check-lg" aria-hidden="true"></i> 保存设置
+    </button></div>
 </form>
 {% endblock %}
 
@@ -139,9 +142,8 @@ document.getElementById('testSmtpBtn').addEventListener('click', function() {
         })
         .finally(() => {
             btn.disabled = false;
-            btn.innerHTML = '<i class="bi bi-check-circle"></i> 测试连接';
+            btn.innerHTML = '<i class="bi bi-check-circle" aria-hidden="true"></i> 测试已保存的连接';
         });
 });
 </script>
 {% endblock %}
-

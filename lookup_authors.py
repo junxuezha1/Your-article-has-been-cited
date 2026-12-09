@@ -1,18 +1,20 @@
 """
-第二阶段：通过本地 Excel 数据库检索被引作者的联系邮箱
+第二阶段：在本地作者库里按姓名找被引作者，标出第几作者；同名的学者全部列出，并标学科是否相符
 """
 
 import os
+import re
 
 import pandas as pd
 
 from db_lookup import AuthorDatabase, create_database
+from discipline import JOURNAL_SHEET, compatible, journal_classes, load_rules, split_items
 
 
 def lookup_emails(references_csv: str, config: dict, author_db: AuthorDatabase = None) -> pd.DataFrame:
     """
     读取参考文献 CSV，逐条通过本地数据库检索作者邮箱。
-    同一篇参考文献有多个作者时，每个找到邮箱的作者单独生成一行。
+    同一篇参考文献有多个作者时，每个找到邮箱的作者单独生成一行；同名的多个学者各生成一行。
     返回包含邮箱信息的 DataFrame。
     """
     if author_db is None:
@@ -23,6 +25,8 @@ def lookup_emails(references_csv: str, config: dict, author_db: AuthorDatabase =
             print(f"[警告] 本地数据库目录不存在: {db_dir}，所有记录将标记为未找到邮箱")
 
     df = pd.read_csv(references_csv, encoding="utf-8-sig")
+    df[["journal", "article_clc"]] = df[["journal", "article_clc"]].fillna("")
+    journal_rules = load_rules()[JOURNAL_SHEET]
     print(f"共加载 {len(df)} 条参考文献记录")
 
     result_rows = []
@@ -42,18 +46,29 @@ def lookup_emails(references_csv: str, config: dict, author_db: AuthorDatabase =
 
         found_any = False
         if author_db:
-            for author_name in _parse_author_names(authors):
-                db_result = author_db.lookup_by_name(author_name)
-                if db_result and db_result.get("email"):
+            target, basis = _discipline_target(row["journal"], row["article_clc"], journal_rules)
+            for position, author_name in _parse_author_names(authors):
+                candidates = author_db.candidates(author_name)
+                _mark_discipline(candidates, target)
+                # 同名的学者每人一行，默认都发通知；到预览通知一步再挑其中一个。
+                for candidate in candidates:
                     new_row = row.to_dict()
-                    new_row["email"] = db_result.get("email", "")
-                    new_row["corresponding_author"] = db_result.get("corresponding_author", "") or db_result.get("name", "")
-                    new_row["matched_name"] = author_name
-                    new_row["lookup_source"] = "本地数据库"
-                    new_row["lookup_status"] = "成功"
+                    new_row.update({
+                        "matched_name": author_name, "corresponding_author": author_name,
+                        "email": candidate["email"],
+                        "matched_institution": candidate["institution"],
+                        "matched_source_url": candidate["source_url"],
+                        "author_position": position,
+                        "same_name_count": len(candidates),
+                        "discipline_verdict": candidate["verdict"],
+                        "lookup_source": "本地数据库",
+                        "lookup_status": "成功" if len(candidates) == 1 else f"同名 {len(candidates)} 人",
+                        "lookup_basis": basis,
+                    })
                     result_rows.append(new_row)
-                    print(f"    ✓ 找到邮箱: {db_result['email']} (匹配姓名: {author_name})")
                     found_any = True
+                if candidates:
+                    print(f"    ✓ {author_name}（{position}）找到 {len(candidates)} 个邮箱")
 
         if not found_any:
             new_row = row.to_dict()
@@ -68,22 +83,52 @@ def lookup_emails(references_csv: str, config: dict, author_db: AuthorDatabase =
     return result_df
 
 
-def _parse_author_names(authors_str: str) -> list:
-    """将 authors 字段拆分为姓名列表，支持分号或逗号分隔"""
+def _discipline_target(journal: str, article_clc: str, journal_rules: list) -> tuple[list[str], str]:
+    """被引论文的学科：刊名看得出就用刊名，综合性刊物退回本刊文章的中图分类号。"""
+    from_journal = journal_classes(journal, journal_rules)
+    if from_journal:
+        return from_journal, f"被引刊名《{journal}》→ {'、'.join(from_journal)}"
+    if article_clc:
+        return split_items(article_clc), f"本刊文章中图分类号 {article_clc}"
+    return [], "刊名看不出学科，本刊文章也没读到中图分类号"
+
+
+def _mark_discipline(candidates: list[dict], target: list[str]):
+    """给每个候选标学科是否相符，供挑选同名作者时参考，不决定发不发。"""
+    for candidate in candidates:
+        if not target:
+            candidate["verdict"] = "学科无法判断"
+        elif not candidate["clc"]:
+            candidate["verdict"] = "学者未标学科"
+        elif compatible(candidate["clc"], target):
+            candidate["verdict"] = "学科相符"
+        else:
+            candidate["verdict"] = "学科不符"
+
+
+POSITION_NUMERALS = "一二三四五六七八九十"
+
+
+def _position_label(position: int) -> str:
+    if position <= len(POSITION_NUMERALS):
+        return f"{POSITION_NUMERALS[position - 1]}作"
+    return f"第{position}作者"
+
+
+def _parse_author_names(authors_str: str) -> list[tuple[str, str]]:
+    """将 authors 字段拆成（第几作者，姓名），按著录顺序排位，支持分号或逗号分隔"""
     if not authors_str or authors_str.strip() in ("", "nan"):
         return []
-    if ";" in authors_str:
-        names = [n.strip() for n in authors_str.split(";")]
-    else:
-        names = [n.strip() for n in authors_str.split(",")]
+    names = [n.strip() for n in re.split(r"[;,，；、]", authors_str)]
     # 过滤无意义的占位词
     skip_tokens = {"等", "et al", "et al.", "others"}
+    names = [name for name in names if name and name.lower() not in skip_tokens]
     seen = set()
     result = []
-    for name in names:
-        if name and name.lower() not in skip_tokens and name not in seen:
+    for position, name in enumerate(names, 1):
+        if name not in seen:
             seen.add(name)
-            result.append(name)
+            result.append((_position_label(position), name))
     return result
 
 

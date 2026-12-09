@@ -131,10 +131,14 @@ def prepare_email_data(emails_csv: str) -> list[dict]:
             grouped[email] = {
                 "email": email,
                 "author_name": author_name,
+                "same_name_count": int(float(_clean(row.get("same_name_count", "")) or 0)),
+                "institution": _clean(row.get("matched_institution", "")),
+                "discipline_verdict": _clean(row.get("discipline_verdict", "")),
                 "citations": [],
             }
 
         grouped[email]["citations"].append({
+            "author_position": _clean(row.get("author_position", "")),
             "cited_paper_title": _clean(row.get("title", "")),
             "cited_paper_authors": _clean(row.get("authors", "")),
             "citing_paper_title": _clean(row.get("article_title", "")),
@@ -213,7 +217,10 @@ def _inner_title_marks(value: str) -> str:
     return str(value or "").replace("《", "〈").replace("》", "〉")
 
 
-def render_email(recipient: dict, template_file: str, journal_config: dict) -> tuple[str, str]:
+def render_email(
+    recipient: dict, template_file: str, journal_config: dict,
+    html_override: str | None = None,
+) -> tuple[str, str]:
     """渲染单封邮件的主题和正文"""
     template_dir = os.path.dirname(template_file)
     template_name = os.path.basename(template_file)
@@ -242,7 +249,25 @@ def render_email(recipient: dict, template_file: str, journal_config: dict) -> t
     )
 
     subject = f"您的文章在《{journal_config.get('name', '创新与创业教育')}》中被引用的通知"
-    return subject, html_body
+    return subject, html_body if html_override is None else html_override
+
+
+def render_template_example(template_file: str, journal_config: dict) -> dict:
+    """Show the actual packaged template with explicit placeholders, never a recipient."""
+    subject, html_body = render_email(
+        {
+            "author_name": "【作者姓名】",
+            "citations": [{
+                "citing_paper_title": "【本刊文章标题】",
+                "citing_paper_authors": "【本刊文章作者】",
+                "cited_paper_title": "【被引论文标题】",
+                "cited_paper_authors": "【被引论文作者】",
+            }],
+        },
+        template_file,
+        journal_config,
+    )
+    return {"subject": subject, "html_body": html_body}
 
 
 def preview_emails(recipients: list[dict], template_file: str, journal_config: dict, preview_dir: str):
@@ -293,9 +318,10 @@ def send_emails(
         for i, recipient in enumerate(recipients):
             email_addr = recipient["email"]
 
-            subject, html_body = render_email(recipient, template_file, journal_config)
-            if email_addr in html_overrides:
-                html_body = html_overrides[email_addr]
+            subject, html_body = render_email(
+                recipient, template_file, journal_config,
+                html_override=html_overrides.get(email_addr),
+            )
 
             try:
                 msg = MIMEMultipart("mixed")

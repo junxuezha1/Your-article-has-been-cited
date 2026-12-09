@@ -1,14 +1,21 @@
 """
 第一阶段：从 Word (.doc/.docx) / PDF 文件中提取参考文献
-使用 pywin32 COM 调用 Word/WPS 读取文档，兼容 .doc 和 .docx 格式。
+Windows 使用 Word/WPS COM；其他平台直接读取 .docx，macOS 可转换旧 .doc。
 """
 
 import os
 import re
 import csv
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
+from zipfile import ZipFile
 
 import pdfplumber
+
+from discipline import read_clc
 
 
 # 匹配参考文献章节标记
@@ -29,6 +36,114 @@ URL_PATTERN = re.compile(r"https?://[^\s,，。]+")
 
 
 def extract_from_word(filepath: str) -> dict:
+    """按平台读取 Word 文件，统一返回正文或脚注/尾注中的参考文献。"""
+    if sys.platform == "win32":
+        return _extract_from_word_com(filepath)
+
+    try:
+        if Path(filepath).suffix.lower() == ".docx":
+            from docx import Document
+
+            document = Document(filepath)
+            paragraphs = [p.text.strip() for p in document.paragraphs if p.text.strip()]
+            notes = _read_docx_notes(filepath)
+        elif Path(filepath).suffix.lower() == ".doc":
+            paragraphs = _read_legacy_doc(filepath)
+            notes = []
+        else:
+            raise ValueError("不支持的 Word 格式，请使用 .docx 或 .doc 文件")
+        return _word_result(filepath, paragraphs, notes)
+    except Exception as exc:
+        return _word_error(filepath, exc)
+
+
+def _read_docx_notes(filepath: str) -> list[str]:
+    """读取 python-docx 尚未提供公共 API 的脚注和尾注，忽略分隔符。"""
+    notes = []
+    with ZipFile(filepath) as archive:
+        for part_name, note_name in (("word/footnotes.xml", "footnote"),
+                                     ("word/endnotes.xml", "endnote")):
+            if part_name not in archive.namelist():
+                continue
+            root = ET.fromstring(archive.read(part_name))
+            namespace = root.tag.split("}")[0] + "}"
+            for note in root.findall(namespace + note_name):
+                if note.get(namespace + "type", "normal") != "normal":
+                    continue
+                if note.get(namespace + "id", "").startswith("-"):
+                    continue
+                paragraphs = []
+                for paragraph in note.iter(namespace + "p"):
+                    parts = []
+                    for element in paragraph.iter():
+                        if element.tag == namespace + "t":
+                            parts.append(element.text or "")
+                        elif element.tag in (namespace + "tab", namespace + "br", namespace + "cr"):
+                            parts.append(" ")
+                    text = "".join(parts).strip()
+                    if text:
+                        paragraphs.append(text)
+                text = " ".join(paragraphs)
+                if text:
+                    notes.append(text)
+    return notes
+
+
+def _read_legacy_doc(filepath: str) -> list[str]:
+    """使用 macOS 自带的 textutil 转换旧 Word 文件，不覆盖原稿。"""
+    hint = "请在 Word/WPS 中另存为 .docx 或 PDF 后重新上传"
+    if sys.platform != "darwin" or not Path("/usr/bin/textutil").is_file():
+        raise ValueError(f"当前平台无法读取旧 .doc 文件，{hint}")
+    try:
+        with tempfile.TemporaryDirectory(prefix="citation-word-") as directory:
+            output = Path(directory) / "document.txt"
+            subprocess.run(
+                ["/usr/bin/textutil", "-format", "doc", "-convert", "txt",
+                 "-encoding", "UTF-8", "-output", str(output),
+                 str(Path(filepath).resolve())],
+                check=True, capture_output=True, text=True, timeout=60,
+            )
+            text = output.read_text(encoding="utf-8")
+            if not text.strip():
+                raise ValueError("转换结果为空")
+            return [line.strip() for line in text.splitlines() if line.strip()]
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise ValueError(f"旧 .doc 文件转换失败，{hint}") from exc
+
+
+def _word_result(filepath: str, paragraphs: list[str], notes: list[str]) -> dict:
+    refs_from_notes = _extract_refs_from_notes(notes)
+    refs_from_body = _extract_refs_from_body(paragraphs)
+    # 与 Windows 保持一致，取数量更多的结果，避免重复计数。
+    if len(refs_from_notes) >= len(refs_from_body):
+        references = refs_from_notes
+        ref_source = "脚注/尾注"
+    else:
+        references = refs_from_body
+        ref_source = "正文参考文献章节"
+    return {
+        "source_file": os.path.basename(filepath),
+        "article_title": _guess_title_from_paragraphs(paragraphs),
+        "article_authors": _guess_authors_from_paragraphs(paragraphs),
+        "article_clc": read_clc(paragraphs),
+        "references": references,
+        "ref_source": ref_source,
+        "error": None if references else "未找到参考文献（已检查正文、脚注和尾注）",
+    }
+
+
+def _word_error(filepath: str, error: Exception) -> dict:
+    return {
+        "source_file": os.path.basename(filepath),
+        "article_title": "解析失败",
+        "article_authors": "",
+        "references": [],
+        "ref_source": "",
+        "error": str(error),
+    }
+
+
+def _extract_from_word_com(filepath: str) -> dict:
     """
     用 COM 自动化（Word 或 WPS）读取 .doc/.docx 文件，
     提取文章标题、正文段落和脚注/尾注中的参考文献。
@@ -69,44 +184,10 @@ def extract_from_word(filepath: str) -> dict:
             if text:
                 endnotes.append(text)
 
-        article_title = _guess_title_from_paragraphs(paragraphs)
-        article_authors = _guess_authors_from_paragraphs(paragraphs)
-        notes = footnotes + endnotes
-        refs_from_notes = _extract_refs_from_notes(notes)
-
-        # 策略2：从正文末尾的"参考文献"章节提取
-        refs_from_body = _extract_refs_from_body(paragraphs)
-
-        # 取数量更多的那个结果（避免误判）
-        if len(refs_from_notes) >= len(refs_from_body):
-            references = refs_from_notes
-            ref_source = "脚注/尾注"
-        else:
-            references = refs_from_body
-            ref_source = "正文参考文献章节"
-
-        error = None
-        if not references:
-            error = "未找到参考文献（已检查正文、脚注和尾注）"
-
-        return {
-            "source_file": os.path.basename(filepath),
-            "article_title": article_title,
-            "article_authors": article_authors,
-            "references": references,
-            "ref_source": ref_source,
-            "error": error,
-        }
+        return _word_result(filepath, paragraphs, footnotes + endnotes)
 
     except Exception as e:
-        return {
-            "source_file": os.path.basename(filepath),
-            "article_title": "解析失败",
-            "article_authors": "",
-            "references": [],
-            "ref_source": "",
-            "error": str(e),
-        }
+        return _word_error(filepath, e)
     finally:
         try:
             if doc:
@@ -139,6 +220,7 @@ def extract_from_pdf(filepath: str) -> dict:
         "source_file": os.path.basename(filepath),
         "article_title": article_title,
         "article_authors": article_authors,
+        "article_clc": read_clc(lines),
         "references": references,
         "ref_source": "PDF正文",
         "error": None if references else "未找到参考文献章节",
@@ -685,7 +767,7 @@ def save_references_csv(results: list[dict], output_path: str, no_author_path: s
         os.makedirs(dir_name, exist_ok=True)
 
     fieldnames = [
-        "source_file", "article_title", "article_authors",
+        "source_file", "article_title", "article_authors", "article_clc",
         "ref_number", "authors", "title", "year", "journal", "doi",
         "doc_type", "ref_lang", "ref_category", "raw_text",
     ]
@@ -698,8 +780,9 @@ def save_references_csv(results: list[dict], output_path: str, no_author_path: s
                 "source_file": result["source_file"],
                 "article_title": result["article_title"],
                 "article_authors": result.get("article_authors", ""),
+                "article_clc": result["article_clc"],
                 **{k: ref.get(k, "") for k in fieldnames
-                   if k not in ("source_file", "article_title", "article_authors", "ref_lang", "ref_category")},
+                   if k not in ("source_file", "article_title", "article_authors", "article_clc", "ref_lang", "ref_category")},
             }
             rows.append(row)
 
@@ -723,4 +806,3 @@ def save_references_csv(results: list[dict], output_path: str, no_author_path: s
 
     print(f"合计 {len(with_author) + len(no_author)} 条，来自 {len(results)} 篇文章")
     return with_author, no_author
-

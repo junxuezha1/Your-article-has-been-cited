@@ -6,6 +6,7 @@ __pycache__/
 .Python
 env/
 venv/
+.venv/
 ENV/
 build/
 develop-eggs/
@@ -29,6 +30,7 @@ data/
 *.csv
 *.xlsx
 *.xls
+!学科规则.xlsx
 
 # 输入文件
 *.doc

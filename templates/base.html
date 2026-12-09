@@ -1,143 +1,37 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}引用通知系统{% endblock %} — 《{{ current_journal.name }}》</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-    <style>
-        :root {
-            --primary: {{ current_journal.primary }};
-            --primary-light: {{ current_journal.primary_light }};
-            --bg-light: {{ current_journal.bg_light }};
-        }
-        body { background: var(--bg-light); font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
-        .sidebar {
-            position: fixed; top: 0; left: 0; bottom: 0; width: 240px;
-            background: var(--primary); color: #fff; padding-top: 0;
-            z-index: 100; overflow-y: auto;
-        }
-        .sidebar .brand {
-            padding: 20px 16px; font-size: 15px; font-weight: 700;
-            border-bottom: 1px solid rgba(255,255,255,.15); line-height: 1.5;
-        }
-        .brand-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
-        .journal-switch {
-            display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;
-            background: rgba(255,255,255,.16); color: #fff; border: 1px solid rgba(255,255,255,.25);
-            border-radius: 999px; padding: 2px; font-size: 11px;
-        }
-        .journal-switch a {
-            color: rgba(255,255,255,.78); text-decoration: none; padding: 2px 7px; border-radius: 999px;
-        }
-        .journal-switch a.active {
-            color: #fff; background: rgba(255,255,255,.22); font-weight: 700;
-        }
-        .sidebar .nav-link {
-            color: rgba(255,255,255,.7); padding: 12px 20px; font-size: 14px;
-            display: flex; align-items: center; gap: 10px; transition: .2s;
-        }
-        .sidebar .nav-link:hover, .sidebar .nav-link.active {
-            color: #fff; background: rgba(255,255,255,.1);
-        }
-        .sidebar .nav-link .bi { font-size: 18px; width: 22px; text-align: center; }
-        .sidebar .step-badge {
-            background: rgba(255,255,255,.2); border-radius: 50%;
-            width: 22px; height: 22px; font-size: 12px;
-            display: inline-flex; align-items: center; justify-content: center;
-        }
-        .main-content { margin-left: 240px; padding: 24px 32px; min-height: 100vh; }
-        .page-header { margin-bottom: 24px; }
-        .page-header h1 { font-size: 22px; font-weight: 700; color: var(--primary); margin: 0; }
-        .page-header p { color: #666; margin: 4px 0 0; font-size: 14px; }
-        .card { border: none; box-shadow: 0 1px 3px rgba(0,0,0,.08); border-radius: 10px; }
-        .card-header { background: #fff; font-weight: 600; border-bottom: 1px solid #eee; }
-        .stat-card {
-            text-align: center; padding: 20px; border-radius: 10px;
-            background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.08);
-        }
-        .stat-card .number { font-size: 32px; font-weight: 700; color: var(--primary); }
-        .stat-card .label { font-size: 13px; color: #888; margin-top: 4px; }
-        .table { font-size: 13px; }
-        .table th { background: #f8f9fa; font-weight: 600; white-space: nowrap; }
-        .btn-primary { background: var(--primary); border-color: var(--primary); }
-        .btn-primary:hover { background: var(--primary-light); border-color: var(--primary-light); }
-        .bg-primary { background-color: var(--primary) !important; }
-        .text-primary { color: var(--primary) !important; }
-        .btn-outline-primary { color: var(--primary); border-color: var(--primary); }
-        .btn-outline-primary:hover { background: var(--primary); border-color: var(--primary); color: #fff; }
-        .email-preview-frame {
-            border: 1px solid #ddd; border-radius: 8px; background: #fff;
-            padding: 0; overflow: hidden;
-        }
-        .email-preview-frame iframe {
-            width: 100%; height: 450px; border: none;
-        }
-        .flash-messages { position: sticky; top: 0; z-index: 50; }
-        .task-running {
-            background: #fff3cd; border: 1px solid #ffc107; border-radius: 8px;
-            padding: 12px 16px; display: flex; align-items: center; gap: 10px;
-        }
-        .spinner-border-sm { width: 1rem; height: 1rem; }
-        @media (max-width: 768px) {
-            .sidebar { width: 100%; position: relative; }
-            .main-content { margin-left: 0; }
-        }
-    </style>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}引用通知{% endblock %} · {{ current_journal.short_name }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons.min.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='workspace.css') }}">
+<style>:root { --primary: {{ current_journal.primary }}; --primary-hover: color-mix(in srgb, {{ current_journal.primary }} 85%, black); }</style>
 </head>
 <body>
-    <!-- 侧边栏 -->
-    <nav class="sidebar">
-        <div class="brand">
-            <div class="brand-row">
-                <span><i class="bi bi-journal-richtext"></i> 引用通知系统</span>
-                <span class="journal-switch">
-                    {% for jid, j in journals.items() %}
-                    <a href="{{ journal_url(jid) }}"
-                        class="{{ 'active' if current_journal.id == jid else '' }}">{{ j.short_name }}</a>
-                    {% endfor %}
-                </span>
-            </div>
-            <small style="font-weight:400;opacity:.78">《{{ current_journal.name }}》</small>
-        </div>
-        <a href="{{ url_for('index') }}" class="nav-link {% if request.endpoint == 'index' %}active{% endif %}">
-            <i class="bi bi-house"></i> 首页概览
-        </a>
-        <a href="{{ url_for('config_page') }}" class="nav-link {% if request.endpoint == 'config_page' %}active{% endif %}">
-            <i class="bi bi-gear"></i> 系统配置
-        </a>
-        <a href="{{ url_for('extract_page') }}" class="nav-link {% if request.endpoint == 'extract_page' %}active{% endif %}">
-            <span class="step-badge">1</span> 提取参考文献
-        </a>
-        <a href="{{ url_for('lookup_page') }}" class="nav-link {% if request.endpoint == 'lookup_page' %}active{% endif %}">
-            <span class="step-badge">2</span> 检索作者邮箱
-        </a>
-        <a href="{{ url_for('send_page') }}" class="nav-link {% if request.endpoint == 'send_page' %}active{% endif %}">
-            <span class="step-badge">3</span> 预览与发送
-        </a>
-    </nav>
-
-    <!-- 主内容 -->
-    <div class="main-content">
-        <!-- Flash 消息 -->
-        <div class="flash-messages">
-            {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                {% for category, message in messages %}
-                <div class="alert alert-{{ category if category != 'message' else 'info' }} alert-dismissible fade show" role="alert">
-                    {{ message }}
-                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                </div>
-                {% endfor %}
-            {% endif %}
-            {% endwith %}
-        </div>
-
-        {% block content %}{% endblock %}
-    </div>
-
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-    {% block scripts %}{% endblock %}
-</body>
-</html>
+<a class="skip-link" href="#main">跳到内容</a>
+<header class="app-header">
+<a class="brand" href="{{ url_for('extract_page') }}"><span class="brand-mark" aria-hidden="true">引</span><span>引用通知<small>期刊编辑工作台</small></span></a>
+<div class="header-tools">
+<details class="journal-menu"><summary><span class="journal-dot"></span>{{ current_journal.name }} <i class="bi bi-chevron-down" aria-hidden="true"></i></summary><div class="journal-options">
+{% for jid,j in journals.items() %}<a href="{{ journal_url(jid) }}" {% if current_journal.id == jid %}aria-current="true"{% endif %}>{{ j.name }}{% if current_journal.id == jid %}<span>当前</span>{% endif %}</a>{% endfor %}
+</div></details>
+<a aria-label="设置" class="settings-link {{ 'active' if request.endpoint == 'config_page' }}" href="{{ url_for('config_page') }}"><i class="bi bi-gear" aria-hidden="true"></i><span>设置</span></a>
+</div>
+</header>
+<div class="workspace">
+<nav class="workflow" aria-label="通知流程">
+{% for endpoint,label,hint in [('extract_page','导入文章','提取参考文献'),('lookup_page','核对邮箱','确认被引作者'),('send_page','预览通知','确认并发送')] %}
+<a href="{{ url_for(endpoint) }}" class="workflow-step {{ 'active' if request.endpoint == endpoint }}" {% if request.endpoint == endpoint %}aria-current="step"{% endif %}><span class="step-number">{{ loop.index }}</span><span><strong>{{ label }}</strong><small>{{ hint }}</small></span></a>
+{% endfor %}
+</nav>
+<main id="main" tabindex="-1">
+{% with messages = get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="alert alert-{{ category if category != 'message' else 'info' }} alert-dismissible fade show" role="status">{{ message }}<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="关闭提示"></button></div>{% endfor %}{% endwith %}
+{% if task_status is defined and task_status.running %}<div class="task-running" role="status" data-task-running><span class="spinner-border spinner-border-sm" aria-hidden="true"></span><span>{{ task_status.stage }}进行中 · <span data-progress>{{ task_status.progress or '请稍候' }}</span></span></div>{% endif %}
+{% block content %}{% endblock %}
+</main>
+</div>
+<script src="{{ url_for('static', filename='vendor/bootstrap.bundle.min.js') }}"></script>
+<script src="{{ url_for('static', filename='workspace.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body></html>
